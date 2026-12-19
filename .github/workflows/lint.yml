@@ -2,20 +2,34 @@ name: lint
 
 on:
   push:
+    branches: [main]
   pull_request:
 
 permissions:
   contents: read
 
+concurrency:
+  group: lint-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   lint:
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
 
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
+
+      - name: Cache pip downloads
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/.cache/pip
+          key: lint-pip-${{ runner.os }}-${{ hashFiles('.github/workflows/lint.yml') }}
+          restore-keys: |
+            lint-pip-${{ runner.os }}-
 
       - name: Install tools
         run: pip install "ansible-core==2.16.14" "ansible-lint==24.12.2"
