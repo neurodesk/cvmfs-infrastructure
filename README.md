@@ -95,8 +95,11 @@ publishes one dashboard to GitHub Pages: per-server daily opens, data served,
 top tools, continents/regions, all container versions and a server health table.
 
 * Optional host vars: `stats_label` (display name), `stats_url` (override).
-* A server that is down or not yet deployed is shown as *unavailable*; the
-  build only fails if no server reports at all.
+* A server that is down or not yet deployed is shown as *unavailable* (and one
+  with outdated stats as *stale*). The dashboard still builds and deploys as
+  long as at least one server reports, and a post-publish `check-fleet-health`
+  job then fails whenever any inventory server is unavailable or stale so
+  outages raise workflow notifications.
 * Privacy: it only reads the already k-anonymous public files. Sums of groups
   that each have >= k clients still have >= k clients. "Clients" are summed
   across servers and are therefore an upper bound.
