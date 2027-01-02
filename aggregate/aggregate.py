@@ -622,6 +622,45 @@ var v=q.value.toLowerCase();rows.forEach(function(r){{r.style.display=r.cells[0]
 """
 
 
+# -------------------------------------------------------- health check --
+
+def check_fleet_health(summary, expected_servers=None):
+    """Return a list of issues for unavailable, stale, or missing servers."""
+    issues = []
+    if not isinstance(summary, dict) or not isinstance(summary.get("servers"), list):
+        return ["stats summary is missing a valid 'servers' list"]
+    entries = summary["servers"]
+    if not entries:
+        return ["stats summary contains no server status entries"]
+
+    seen_labels = set()
+    for entry in entries:
+        if not isinstance(entry, dict):
+            issues.append("invalid server entry in stats summary")
+            continue
+        label = s(entry.get("label")) or "<unknown>"
+        seen_labels.add(label)
+        status = entry.get("status")
+        if status == "ok":
+            continue
+        if status == "unavailable":
+            issues.append("%s: unavailable" % label)
+        elif status == "stale":
+            gen = s(entry.get("generated")) or "none"
+            issues.append("%s: stale (last report: %s)" % (label, gen))
+        else:
+            issues.append("%s: unexpected status %r" % (label, status))
+
+    if expected_servers is not None:
+        if not expected_servers:
+            issues.append("no stratum1 hosts in inventory")
+        for srv in expected_servers:
+            if srv["label"] not in seen_labels:
+                issues.append("%s: missing from stats summary" % srv["label"])
+
+    return issues
+
+
 # --------------------------------------------------------------- main --
 
 def main():
@@ -631,11 +670,28 @@ def main():
     ap.add_argument("--out", default="site")
     ap.add_argument("--require", type=int, default=1,
                     help="fail if fewer servers than this report (default 1)")
+    ap.add_argument("--check-health", metavar="STATS_JSON",
+                    help="verify every inventory server is ok in an existing stats.json")
     args = ap.parse_args()
 
     servers = servers_from_inventory(args.inventory)
     if not servers:
         sys.exit("no stratum1 hosts in inventory")
+
+    if args.check_health:
+        try:
+            with open(args.check_health) as f:
+                summary = json.load(f)
+        except (OSError, ValueError) as ex:
+            sys.exit("failed to read %s: %s" % (args.check_health, ex))
+        issues = check_fleet_health(summary, servers)
+        if issues:
+            for issue in issues:
+                print("unhealthy    %s" % issue, file=sys.stderr)
+            sys.exit("fleet health check failed: %d issue(s)" % len(issues))
+        ok_count = sum(1 for entry in summary["servers"] if entry.get("status") == "ok")
+        print("fleet healthy (%d/%d servers reporting ok)" % (ok_count, len(servers)))
+        return
     results = {}
     for srv in servers:
         try:
